@@ -70,8 +70,8 @@ Used by `/ticket` to create a new issue after the user approves the draft.
   | | Atlassian MCP | Atlassian Rovo |
   | --- | --- | --- |
   | issue type | `issueType` | `issueTypeName` |
-  | assignee (accountId) | `assignee` | `assignee_account_id` |
-  | sprint (omit if backlog) | `assignToSprint: "<activeSprintId>"` | `additional_fields: { "customfield_10020": <activeSprintId> }` |
+  | assignee | `assignee: { "id": "<accountId>" }` | `assignee_account_id: "<accountId>"` |
+  | sprint (omit if backlog) | `sprint: { "id": "<activeSprintId>" }` | `additional_fields: { "customfield_10020": <activeSprintId> }` |
 
 - On **Atlassian MCP** a failed sprint assignment does not fail the create: the response carries the new key and
   `sprintAssignment.assigned: false`. Do **not** create the issue again — report it, or assign the sprint separately.
