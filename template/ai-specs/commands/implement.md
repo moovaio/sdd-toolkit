@@ -1,6 +1,6 @@
 ---
 name: "Implement a ticket"
-description: From a ticket key, create the branch, generate the OpenSpec artifacts, and — after approval — implement the code.
+description: From a ticket key, create the branch, generate the OpenSpec artifacts, and — after approval — implement the code, review it, and open the PR.
 category: Workflow
 tags: [workflow, ticket, openspec]
 ---
@@ -8,10 +8,9 @@ tags: [workflow, ticket, openspec]
 End-to-end implementation of a ticket. This command orchestrates the existing OpenSpec flow
 (`/opsx:propose` → review → `/opsx:apply`) but starts from a ticket: it reads the ticket,
 creates the branch following this repo's convention, generates the change artifacts, runs an
-**independent `spec-reviewer` pass**, **stops for your review**, writes code, then **stops again**
-before anything becomes a PR — **suggesting** (not running) an independent `code-reviewer` pass
-on the diff. The plan review runs by default and is skipped only for small mechanical changes;
-the code review is always yours to ask for.
+independent `spec-reviewer` pass, **stops for your approval of the plan**, writes the code, runs
+an independent `code-reviewer` pass on the diff, **stops for your approval of the result**, and
+then commits, pushes and opens the PR.
 
 **Input**: The argument after `/implement` is the ticket key (e.g. `/implement MOOV-5147`).
 
@@ -21,8 +20,14 @@ hardcoding specifics:
 - **This repo's agent instructions** (`CLAUDE.md` / `AGENTS.md`) — branch naming, commit/PR conventions,
   lint, and codebase conventions. Follow them; do not assume conventions from other repos.
 
-This command confirms with the user at every irreversible step (branch name, before touching code).
-Do NOT skip the confirmations.
+**Two human gates, and only two**: the plan (Step 5) and the result (Step 7). Everything else
+runs without asking — say what you did and keep going. Stop outside those gates only when you
+are genuinely blocked (no ticket key, a dirty working tree, an ambiguous task, a failing
+environment), never to confirm a choice that has an obvious default.
+
+**The repo can change this.** Every automatic step here is a default. If this repo's
+`CLAUDE.md` / `AGENTS.md` asks for a confirmation at some step (e.g. "confirm the branch name
+before creating it", "ask before running the code review") or asks to skip one, do what it says.
 
 ---
 
@@ -35,8 +40,8 @@ Do NOT skip the confirmations.
 
 - Follow the **fetch instructions in `ai-specs/ticket-system.md`** to read the ticket (MCP tool, auth flow,
   and any tenant resolution live there — not here).
-- Show the user a short summary: key, title, type, status, and a 2–3 line digest of the description so they
-  can confirm it's the right ticket.
+- Show the user a short summary: key, title, type, status, and a 2–3 line digest of the description.
+  This is informational — keep going, don't wait for a reply.
 - If the ticket is thin (no clear scope or acceptance criteria), note it and point the user to the ticket
   template at `ai-specs/ticket-template.md` — a better-structured description produces better artifacts.
   Proceed only with what the ticket provides; do not invent requirements.
@@ -45,21 +50,22 @@ Do NOT skip the confirmations.
 ## Step 2 — Pre-flight git state
 
 - Fetch the repo's default branch (e.g. `git fetch origin <default-branch>`).
-- Confirm the working tree is clean enough to branch. If there are uncommitted changes that would be carried over,
+- Check the working tree is clean enough to branch. If there are uncommitted changes that would be carried over,
   warn the user and ask how to proceed (stash / continue / abort).
 - **Branch first** — never implement directly on the default branch.
 
-## Step 3 — Propose the branch name and CONFIRM
+## Step 3 — Create the branch
 
 - Derive a kebab-case slug (~3–6 words) from the ticket summary. Build the branch name following **this repo's
   branch-naming convention** (see `CLAUDE.md` / `AGENTS.md`); it MUST include the ticket key.
-- **Show the derived branch name and use the AskUserQuestion tool to confirm it** before creating anything.
-  Get the name right up front: on most hosts, renaming a branch after a PR is open detaches or closes the PR.
-  Let the user override the slug.
-- Once confirmed, create it from the fresh default branch:
+- Create it from the fresh default branch — **no confirmation**:
   ```bash
   git checkout -b <branch-name> origin/<default-branch>
   ```
+  If a branch for this ticket already exists, check it out instead (a resumed cycle).
+- Tell the user the branch name in one line. The ticket key is in it, so a slug that turns out
+  imperfect is cheap; if they want another name, rename it now — before the PR exists, a rename
+  costs nothing.
 
 ## Step 4 — Generate OpenSpec artifacts (propose)
 
@@ -76,7 +82,7 @@ Do NOT skip the confirmations.
 - Ground the artifacts in the actual codebase: explore the relevant modules so the design and tasks match the
   repo's existing conventions and structure (see `CLAUDE.md` / `AGENTS.md`).
 
-## Step 5 — Independent spec review, then STOP for approval (do NOT write code yet)
+## Step 5 — Independent spec review, then GATE 1: approval of the plan (do NOT write code yet)
 
 - **Decide whether to run the `spec-reviewer` subagent** (Agent tool, `subagent_type: "spec-reviewer"`),
   passing the change path `openspec/changes/<change-name>/` and the ticket key. It reviews the
@@ -89,25 +95,34 @@ Do NOT skip the confirmations.
     **or** touches load-bearing surface: authentication, authorization, application bootstrap or
     service providers, public endpoints, migrations, money, queues, or anything this repo's
     `CLAUDE.md` / `AGENTS.md` marks as an invariant.
-  - **Offer to skip it** only when the change is *both* small *and* mechanical — a handful of
+  - **Skip it** only when the change is *both* small *and* mechanical — a handful of
     tasks, no sensitive surface, no new behavior (a rename, a config value, a copy change).
-    Say what you're skipping and why, and let the user ask for it anyway.
-- Present a concise summary of the generated artifacts (what changes, the design approach,
-  and the task list) **together with the spec-reviewer's report** when one was run, so the
-  user approves with that review in hand.
+  - **This is your call — don't ask.** State in one line which way you went and why; the user
+    can ask for the review anyway at the gate.
 - If the review surfaces `APPROVE-WITH-CHANGES` or `REJECT`, address the findings (update
   the artifacts) before asking for approval, or explain why a finding is being deferred.
+- **Put the artifacts in front of the user — a path is not a presentation.**
+  - **Open the files** (`proposal.md`, `design.md`, `tasks.md`) so they can read them rendered or
+    in their editor: use the open command this repo's `CLAUDE.md` / `AGENTS.md` names if it names
+    one, otherwise the platform's default opener (`open` on macOS, `xdg-open` on Linux, `start`
+    on Windows).
+  - **If this session has a tool that publishes a private page** (e.g. an artifacts connector),
+    also publish **one review page** — the three documents rendered, plus the reviewer's verdict
+    and findings — and give the link. One link reads better than three files and can be
+    forwarded to a teammate. Keep it private; sharing it is the user's decision.
+  - If neither works (headless or remote session, no such tool), fall back to the paths. Never
+    block on this.
+- Alongside that, present a concise summary (what changes, the design approach, the task list)
+  **together with the spec-reviewer's report** when one was run, including what you already
+  changed in response to it.
 - **Explicitly wait for the user's approval.** Do not modify any application code until the user agrees.
+- **In that same message, mention once that the implementation can run in a fresh session**: the
+  approved artifacts in `openspec/changes/<change-name>/` are the complete handoff, and a new
+  session drops the ticket fetch, the codebase exploration and the review report out of the
+  context every implementation turn re-reads. Give the exact way to resume
+  (`/opsx:apply <change-name>`, or `/implement <KEY>`, which finds the existing change). It is a
+  note, not a question: if they approve here, continue with Step 6 immediately and don't raise it again.
 - If the user requests changes to the artifacts, update them and re-present. Iterate until they approve.
-- **Once they approve, suggest continuing in a fresh session** before you start Step 6:
-  > The approved artifacts in `openspec/changes/<change-name>/` are the complete handoff —
-  > `/opsx:apply` needs nothing from this conversation. Starting a new session here drops the
-  > ticket fetch, the codebase exploration and the review report out of the context that every
-  > implementation turn re-reads, which is the single largest cost in this cycle.
-
-  Tell them the exact way to resume (`/opsx:apply <change-name>`, or `/implement <KEY>` which
-  will find the existing change). **It is a suggestion, not a gate** — if they'd rather continue
-  here, continue with Step 6 immediately and don't raise it again.
 
 ## Step 6 — Implement (apply)
 
@@ -118,42 +133,46 @@ Do NOT skip the confirmations.
 - Respect this repo's project constraints from `CLAUDE.md` / `AGENTS.md` (lint/format commands, protected
   strings, routing/DB conventions, etc. — run the repo's lint before considering a task done where relevant).
 
-## Step 7 — STOP for approval, and SUGGEST an independent code review (before any PR)
+## Step 7 — Independent code review, then GATE 2: approval of the result (before any commit or PR)
 
-- Present a concise summary of the finished implementation: what changed, which tasks are done,
-  and anything worth a closer look.
-- **Suggest — do not run — an independent code review.** Offer the `code-reviewer` subagent
-  (Agent tool, `subagent_type: "code-reviewer"`) as the recommended next step: it reviews the
-  **implementation diff** against the approved artifacts and the real codebase in a fresh,
-  independent context, and its distinctive job is conformance — did the code do what was approved
-  in Step 5? Name it explicitly so the user can ask for it in one word. **Only run it if the user
-  asks.** Do not spend a review pass they didn't request.
-- If the change touches security-sensitive surface (auth, public endpoints, data handling,
-  query building, secrets), **also suggest `/security-review`** on the diff — a dedicated pass
-  tuned for vulnerabilities, complementary to the `code-reviewer`. Same rule: offer it, don't run it.
-- If the user does request a review and it surfaces `APPROVE-WITH-CHANGES` or `REJECT`, fix the
-  findings (following the same skills/conventions as Step 6) before asking for approval, or
-  explain why a finding is being deferred. Re-run the reviewer after non-trivial fixes.
-- **Explicitly wait for the user's approval.** Do not commit, push, or open a PR until the user
-  agrees — with or without a code review having been run. Skipping the review is the user's call.
-- If the implementation was long (many tasks, a lot of exploration, a test/lint loop), **mention
-  that a review or the PR can run in a fresh session**: the diff on the branch and the approved
-  artifacts are all a reviewer needs, and by this point every turn is re-reading the whole
-  implementation history. Same rule as Step 5 — suggest once, don't insist, don't block.
+- **Decide whether to run the `code-reviewer` subagent** (Agent tool, `subagent_type: "code-reviewer"`),
+  passing the change path and the ticket key. It reviews the **implementation diff** against the
+  approved artifacts and the real codebase in a fresh, independent context, and its distinctive
+  job is conformance — did the code do what was approved in Step 5? Use **the same rule as the
+  spec review in Step 5**: run it by default, skip it only when the change is both small and
+  mechanical, don't ask, and say in one line which way you went.
+- **If the diff touches security-sensitive surface** (auth, public endpoints, data handling,
+  query building, secrets), **also run `/security-review`** on it when this session offers it —
+  a dedicated pass tuned for vulnerabilities, complementary to the `code-reviewer`. Run the two
+  in parallel when you can.
+- If a review surfaces `APPROVE-WITH-CHANGES` or `REJECT`, **fix the findings** (following the
+  same skills/conventions as Step 6) before the gate. Re-run the reviewer once after non-trivial
+  fixes; don't loop beyond that — bring what is left to the user.
+- **Bring to the user only what needs them**: a finding that is a product or scope decision, one
+  you disagree with, or one whose fix would go beyond the approved artifacts. Don't fix those on
+  your own and don't bury them — list them as open decisions at the gate.
+- Present **one** concise summary: what changed, which tasks are done, checks run, the review
+  verdict(s), what you fixed in response, and any open decisions. Say plainly what approval will
+  trigger: commit, push and PR (Step 8).
+- **Explicitly wait for the user's approval.** Do not commit, push, or open a PR until the user agrees.
 
-## Step 8 — Wrap up
+## Step 8 — Commit, push and open the PR
 
-- Show final task progress.
-- Do NOT commit or push unless the user asks. If/when they do, follow this repo's commit-message and PR
-  conventions (language, format) from `CLAUDE.md` / `AGENTS.md`; lint before pushing.
+- The Step 7 approval covers all three — **do them in one pass, without asking again**, unless the
+  user approved only part of it (e.g. "commit but don't push yet"); then do exactly that part.
+- Run the repo's lint, then commit, push the branch and open the PR, following this repo's
+  commit-message and PR conventions (language, format, target branch, and anything else its PR
+  conventions ask for) from `CLAUDE.md` / `AGENTS.md`.
+- Report the PR URL and the final task progress.
 - When all tasks are done, suggest `/opsx:archive` to archive the change.
 
 **Guardrails**
-- Confirm before every irreversible step (branch creation, first code change).
-- Never write application code before the user approves the artifacts (Step 5).
-- The fresh-session suggestions (Steps 5 and 7) are suggestions. Never refuse to continue in the
-  current session, and never raise the same one twice.
-- Never commit, push, or open a PR before the user approves the implementation (Step 7).
-- Never launch the `code-reviewer` (or `/security-review`) on your own — suggest it and wait to be asked.
+- Two gates: never write application code before the user approves the artifacts (Step 5), and
+  never commit, push, or open a PR before the user approves the implementation (Step 7).
+- Outside those gates, don't ask for confirmation of a choice you can make — the branch name,
+  whether a review runs, fixing a reviewer's finding. Decide, say what you decided, continue.
+- If this repo's `CLAUDE.md` / `AGENTS.md` asks for a confirmation this command doesn't, or
+  waives one, the repo wins.
+- The fresh-session note (Step 5) is a note. Never wait on it, and never refuse to continue here.
 - If the ticket system is unreachable, ask the user to paste the ticket content instead of guessing.
 - Reuse the existing `opsx` / `openspec-*` flows — do not reimplement their logic here.

@@ -63,7 +63,7 @@ Used by `/ticket` to create a new issue after the user approves the draft.
   ```
   Read the sprint list from the result — on **Atlassian Rovo** it is `fields.customfield_10020`, on
   **Atlassian MCP** it is `fields.customFields.Sprint.value` — pick the entry whose `state` is `active`, and
-  use its `id`. If there is no open sprint, ask the user whether to create the ticket in the backlog instead.
+  use its `id`. If there is no open sprint, target the backlog and say so where the draft is presented.
 - Create with `createJiraIssue`: `cloudId`, `projectKey`, `summary` (with the repo's title prefix),
   `contentFormat: "markdown"`, `description` (the approved text), plus the connector-specific parameters:
 

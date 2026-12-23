@@ -6,7 +6,7 @@ tags: [workflow, ticket]
 ---
 
 Turn a rough idea into a well-formed ticket, grounded in this codebase, and create it in the
-configured ticket system. This command **drafts → stops for your review → iterates → creates**.
+configured ticket system. This command **drafts → stops once for your review → iterates → creates**.
 It pairs with `/implement`: the ticket this produces can be fed straight into `/implement <key>`.
 
 **Input**: The argument after `/ticket` is a free-text description of what you want built or fixed
@@ -20,10 +20,15 @@ hardcoding specifics:
   / REST call, metadata, auth) for the installed system.
 - **This repo's agent instructions** (`CLAUDE.md` / `AGENTS.md`) — authoring conventions: title
   format/prefix, description language, target project/board, issue type, labels. Follow them; do not
-  assume conventions from other repos. If a needed convention isn't documented, **ask** the user
-  (AskUserQuestion) and suggest they add it to `CLAUDE.md` so it's captured next time.
+  assume conventions from other repos. If a needed convention isn't documented, **infer it** (Step 2),
+  show it as an assumption in the draft, and suggest adding it to `CLAUDE.md` so it's captured next time.
 
 Creating a ticket is an **outward-facing action** — only do it after the user approves the draft.
+
+**One human gate**: the draft (Step 3), which carries the title, the description *and* the
+creation metadata together. Don't spread those over several questions, and don't ask again
+after the approval. If this repo's `CLAUDE.md` / `AGENTS.md` asks for an extra confirmation
+(or waives one), do what it says.
 
 ---
 
@@ -40,14 +45,20 @@ Creating a ticket is an **outward-facing action** — only do it after the user 
   the specific modules the idea touches so the ticket is concrete and anchored to **real files and
   functions** — not generic. Prefer citing actual paths over hand-wavy descriptions.
 - Note the repo's ticket-authoring conventions found there (title prefix, description language,
-  project/board, issue type, labels). Hold anything still unknown for Step 4.
+  project/board, issue type, labels).
 - **If a convention isn't documented, infer it once — then persist it.** Reading existing tickets
   from the ticket system to work out the house style (title format, description language, default
   project/board, issue type, labels) is expensive: it is many API calls, and it is the same answer
-  every time. After you infer it, tell the user what you found and **offer to write it into this
-  repo's `CLAUDE.md` / `AGENTS.md`** so the next `/ticket` reads one file instead of re-deriving it.
-  Keep it to a few lines under a "Ticket conventions" heading — the facts, not the reasoning.
-  Only write it if they agree, and don't re-offer for a convention that's already documented.
+  every time. After you infer it, **offer to write it into this repo's `CLAUDE.md` / `AGENTS.md`**
+  so the next `/ticket` reads one file instead of re-deriving it — make that offer **inside the
+  Step 3 gate**, not as a separate question. Keep it to a few lines under a "Ticket conventions"
+  heading — the facts, not the reasoning. Only write it if they agree, and don't re-offer for a
+  convention that's already documented.
+- **Resolve the creation metadata now**, following the "Creating a ticket" section of
+  `ai-specs/ticket-system.md`: project or board, issue type, target sprint vs. backlog, labels —
+  from the documented conventions first, then from the ticket system. Don't hardcode values that
+  vary. Where there is an obvious default, take it and say so; keep as a question only what you
+  truly cannot resolve.
 
 ## Step 3 — Draft the ticket and STOP for review
 
@@ -55,21 +66,23 @@ Creating a ticket is an **outward-facing action** — only do it after the user 
   order. Fill each section grounded in what you found in Step 2. Omit a section only if truly N/A
   (mark it `N/A` rather than deleting, matching the template's guidance).
 - Apply the repo's authoring conventions (language, title format/prefix). The **title** should be
-  concise (~3–8 words) and follow this repo's convention; if none is documented, ask.
+  concise (~3–8 words) and follow this repo's convention; if none is documented, use the one
+  inferred in Step 2 and flag it as an assumption.
 - If the repo's description language differs from the template's section headers, **translate the
   headers into the description's language**, keeping the mapping 1:1 (same sections, same order) — a
   Spanish description with English headers reads wrong.
 - Keep it **basic-but-complete**: enough that a reader understands the what/why and the acceptance
   criteria are verifiable. It does not need to be exhaustive — it's a starting point to hand-edit.
-- Present the drafted title + description to the user. **Do NOT create the ticket yet.** Iterate on the
-  draft until the user approves — refining scope, criteria, fields, etc.
+- Present **everything the approval covers, in one message**: the drafted title + description,
+  the **metadata it will be created with** (project/board, type, sprint or backlog, labels —
+  marking which values are assumptions), any metadata you could not resolve as a question, and
+  the offer to persist inferred conventions (Step 2).
+- **Do NOT create the ticket yet.** Iterate until the user approves — refining scope, criteria,
+  fields, metadata, etc.
 
 ## Step 4 — Create the ticket
 
-- Confirm the creation **metadata interactively** (AskUserQuestion) with sensible defaults discovered
-  from the codebase / conventions / the ticket system — e.g. project or board, issue type, target
-  sprint vs. backlog, labels. Don't hardcode values that vary; resolve or confirm them.
-- Create by following the **"Creating a ticket" section of `ai-specs/ticket-system.md`** (the tool,
+- The Step 3 approval covers the metadata shown there — **don't ask again**. Create by following the **"Creating a ticket" section of `ai-specs/ticket-system.md`** (the tool,
   request, auth flow, and metadata resolution live there — not here).
 - **If that profile documents no programmatic create** (e.g. an unsupported/paste-in system), do not
   fail: present the finished ticket as clean Markdown (following the template) for the user to paste
@@ -80,8 +93,10 @@ Creating a ticket is an **outward-facing action** — only do it after the user 
 - Creating the ticket is outward-facing — only after the user approves the draft (Step 3).
 - Never invent code paths: if the idea is too vague to ground in the codebase, ask a clarifying
   question rather than writing a generic ticket.
-- Follow this repo's conventions (title/language/project) from `CLAUDE.md` / `AGENTS.md`; ask when a
-  convention is missing instead of guessing, and don't carry over another repo's conventions.
+- Follow this repo's conventions (title/language/project) from `CLAUDE.md` / `AGENTS.md`; when one is
+  missing, infer it from this repo's own tickets and show it as an assumption at the gate — don't
+  carry over another repo's conventions.
+- One gate: draft, metadata and the convention offer are approved together, never in sequence.
 - When you had to infer a convention from the ticket system, offer to persist it (Step 2) so the
   next run doesn't pay for the same discovery.
 - Resolve system metadata dynamically (e.g. the active sprint) as the ticket-system profile describes

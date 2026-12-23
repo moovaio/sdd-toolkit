@@ -18,9 +18,9 @@ pull updates centrally when the toolkit changes.
 
 | Category | Assets |
 |----------|--------|
-| **Agents** | `spec-reviewer` — independent reviewer of an OpenSpec change (the plan), run by default; `code-reviewer` — independent reviewer of the implementation diff (the code), suggested and run on request, and the criteria `/review-pr` applies to an existing PR |
+| **Agents** | `spec-reviewer` — independent reviewer of an OpenSpec change (the plan), run by default; `code-reviewer` — independent reviewer of the implementation diff (the code), also run by default, and the criteria `/review-pr` applies to an existing PR |
 | **Skills** | `openspec-propose`, `openspec-apply-change`, `openspec-archive-change`, `openspec-explore`, `sdd-usage-report` (measured time/token/dollar cost of a session or cycle), `sonar-check` (predicts the SonarQube Cloud quality gate before you push) |
-| **Commands** | `/ticket` (idea → grounded draft → create ticket), `/implement` (ticket → branch → OpenSpec → spec review → code → suggested code review), `/usage-report` (what a cycle cost), `/daily` (what you did on a day, for the daily), `/review-pr` (independent review of an existing GitHub PR, by Claude or another AI CLI), `/opsx:*` |
+| **Commands** | `/ticket` (idea → grounded draft → create ticket), `/implement` (ticket → branch → OpenSpec → spec review → code → code review → PR), `/usage-report` (what a cycle cost), `/daily` (what you did on a day, for the daily), `/review-pr` (independent review of an existing GitHub PR, by Claude or another AI CLI), `/opsx:*` |
 | **Tickets** | Per-system profile + template. Natively supported: `jira`, `trello` (default: `jira`). Any other value installs a generic fallback you wire up by hand. |
 | **Scaffold** | `openspec/config.yaml` starter (copied once, you fill it in) |
 
@@ -28,9 +28,11 @@ pull updates centrally when the toolkit changes.
 
 The assets encode one chain, from a plain-language idea to an open PR. Two **independent,
 fresh-context reviews** frame the implementation — `spec-reviewer` validates the *plan* before
-any code is written (**by default**, skipped only when a change is both small and mechanical),
-and `code-reviewer` validates the *code* before it becomes a PR (**suggested**, run only if you
-ask) — and the flow **stops for a human** (🛑) at every irreversible or outward-facing step.
+any code is written, and `code-reviewer` validates the *code* before it becomes a PR (both run
+**by default**, skipped only when a change is both small and mechanical). The flow **stops for a
+human** (🛑) only where a person adds something: once in `/ticket` (the draft) and twice in
+`/implement` (the plan, then the result). Everything else — the branch name, whether a review
+runs, fixing a reviewer's findings — it decides, reports, and keeps going.
 
 ```mermaid
 flowchart TD
@@ -39,8 +41,8 @@ flowchart TD
     subgraph TICKET["/ticket — draft &amp; create the ticket"]
         T1 --> T2["Clarify the idea<br/>(ask if ambiguous)"]
         T2 --> T3["Ground it in the codebase<br/>read CLAUDE.md/AGENTS.md + explore real modules"]
-        T3 --> T4["Draft using ai-specs/ticket-template.md"]
-        T4 --> T5{{"🛑 Human approves the draft"}}
+        T3 --> T4["Draft using ai-specs/ticket-template.md<br/>+ resolve metadata (project, type, sprint, labels)"]
+        T4 --> T5{{"🛑 Human approves the draft<br/>and its metadata, together"}}
         T5 -->|requests changes| T4
         T5 -->|approves| T6["Create via ai-specs/ticket-system.md"]
     end
@@ -51,48 +53,54 @@ flowchart TD
     subgraph IMPL["/implement — implement the ticket"]
         I1 --> I2["Read the ticket<br/>(ai-specs/ticket-system.md)"]
         I2 --> I3["Pre-flight git<br/>clean tree, fetch default branch"]
-        I3 --> I4{{"🛑 Confirm branch name"}}
-        I4 -->|approves| I5["git checkout -b &lt;branch&gt;<br/>from origin/default — includes the key"]
+        I3 --> I5["git checkout -b &lt;branch&gt;<br/>from origin/default — includes the key<br/>(name derived, not confirmed)"]
         I5 --> I6["/opsx:propose<br/>proposal.md · design.md · tasks.md"]
         I6 --> I7["spec-reviewer<br/>independent review of the PLAN<br/>(fresh context, runs by default)"]
         I6 -.->|"small + mechanical change"| I8
-        I7 --> I8{{"🛑 Human approves the artifacts<br/>(with the review in hand)"}}
+        I7 --> I8{{"🛑 Human approves the artifacts<br/>(opened for reading, review in hand)"}}
         I8 -->|requests changes| I6
         I8 -->|approves| I9["/opsx:apply<br/>implement tasks, [ ]→[x]"]
-        I8 -.- S1["↻ fresh session suggested here<br/>the approved artifacts on disk<br/>are the whole handoff"]
-        I9 --> I10{{"🛑 Human approves the code<br/>(code-reviewer suggested, not run)"}}
-        I10 -.->|"you ask for it"| I10b["code-reviewer<br/>independent review of the CODE/diff<br/>(fresh context) + optional /security-review"]
-        I10b -.-> I10
+        I9 --> I10b["code-reviewer<br/>independent review of the CODE/diff<br/>(runs by default) + /security-review<br/>on sensitive surface · findings fixed"]
+        I9 -.->|"small + mechanical change"| I10
+        I10b --> I10{{"🛑 Human approves the result<br/>(reviews and open decisions in hand)"}}
         I10 -->|requests changes| I9
-        I10 -->|approves| I12["Wrap up · lint · final task progress"]
     end
 
-    I12 --> P1{{"🛑 Commit / push only when you ask"}}
-    P1 --> P2["git push + open PR<br/>per the repo's conventions"]
+    I10 -->|approves| P2["lint · commit · push · open PR<br/>in one pass, per the repo's conventions"]
     P2 --> PR([PR opened])
     P2 -.-> AR["/opsx:archive<br/>(once the change is done)"]
 
     style TICKET fill:#eef6ff,stroke:#4285f4
     style IMPL fill:#f0fdf4,stroke:#34a853
     style T5 fill:#fff4e5,stroke:#f5a623
-    style I4 fill:#fff4e5,stroke:#f5a623
     style I8 fill:#fff4e5,stroke:#f5a623
     style I10 fill:#fff4e5,stroke:#f5a623
-    style P1 fill:#fff4e5,stroke:#f5a623
-    style S1 fill:#f7f7f7,stroke:#999,color:#555
 ```
 
 The reviews feed back: an `APPROVE-WITH-CHANGES` / `REJECT` verdict loops back to fix the
 artifacts (spec) or the code before asking for approval. Creating the ticket and opening the PR
-are outward-facing — the flow never does them without your say-so. The code review is offered at
-the last gate rather than run for you: ask for it when the diff warrants a second pair of eyes.
+are outward-facing — the flow never does them without your say-so: approving the draft creates
+the ticket, and approving the result commits, pushes and opens the PR in one pass.
 
-The human gates are also the cheap places to **split the cycle across sessions**, which is why
-`/implement` suggests it there. Every turn re-reads the whole conversation before it, so a
-single session that runs from ticket to PR pays for the ticket fetch and the codebase
-exploration on every implementation turn. At the artifact gate, `openspec/changes/<name>/` is
-already the complete handoff — `/opsx:apply` needs nothing from that conversation. It stays a
-suggestion: if you'd rather keep going in one session, the flow continues without asking twice.
+**Want a gate back?** The automatic steps are defaults, and the commands defer to the repo. Write
+the confirmation you want into that repo's `CLAUDE.md` / `AGENTS.md` and the flow honors it:
+
+```markdown
+## SDD workflow
+- Confirm the branch name before creating it.
+- Ask before running the code review.
+```
+
+**Reading the plan.** At the artifact gate `/implement` opens `proposal.md`, `design.md` and
+`tasks.md` instead of printing their paths (with `open` / `xdg-open` / `start`, or the command
+the repo's `CLAUDE.md` names). When the session has an artifacts connector it also publishes one
+private review page with the three documents and the reviewer's verdict.
+
+**Context cost.** Every turn re-reads the whole conversation before it, so implementing in the
+session that fetched the ticket and explored the codebase pays for all of that on every turn.
+At the artifact gate, `openspec/changes/<name>/` is already the complete handoff, so `/implement`
+mentions there — once, without waiting on it — that you can continue in a new session with
+`/opsx:apply <change-name>`. Approve in place and it keeps going in the same session.
 
 ## What you did yesterday
 
